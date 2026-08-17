@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+// Default to Kenan & Sidra's Supabase instance
+const DEFAULT_URL = 'https://jlxqfhcauubdbwsmszbl.supabase.co';
+const DEFAULT_KEY = 'sb_publishable_MkUmEayKB982OxSklFHeuA_AjHeeSsT';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
@@ -9,10 +13,9 @@ export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
-// Initial Fallback / Demo guests
 const LOCAL_STORAGE_KEY = 'kenan_sidra_all_guests';
 
-// 1. Fetch All RSVPs
+// 1. Fetch All RSVPs from Supabase Cloud
 export async function getRSVPs() {
   if (isSupabaseConfigured && supabase) {
     try {
@@ -21,8 +24,9 @@ export async function getRSVPs() {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (error) throw error;
-      if (data && data.length > 0) {
+      if (error) {
+        console.error('Supabase getRSVPs error:', error);
+      } else if (data) {
         // Map database columns to app schema
         const mapped = data.map((item) => ({
           id: item.id,
@@ -40,7 +44,7 @@ export async function getRSVPs() {
         return mapped;
       }
     } catch (e) {
-      console.warn('Supabase fetch error, falling back to localStorage:', e);
+      console.warn('Supabase fetch exception, using cache:', e);
     }
   }
 
@@ -53,7 +57,7 @@ export async function getRSVPs() {
   }
 }
 
-// 2. Submit new RSVP
+// 2. Submit new RSVP to Supabase Cloud
 export async function saveRSVP(entry) {
   let savedEntry = { ...entry };
 
@@ -75,16 +79,18 @@ export async function saveRSVP(entry) {
         .select()
         .single();
 
-      if (error) throw error;
-      if (data) {
+      if (error) {
+        console.error('Supabase saveRSVP error:', error);
+      } else if (data) {
         savedEntry.id = data.id;
+        savedEntry.submittedAt = data.created_at;
       }
     } catch (e) {
-      console.warn('Supabase insert error, saving to local cache:', e);
+      console.warn('Supabase insert exception, saving to local cache:', e);
     }
   }
 
-  // Always update local cache
+  // Update local cache
   try {
     const existing = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '[]');
     const updated = [savedEntry, ...existing.filter((g) => g.ticketCode !== savedEntry.ticketCode)];

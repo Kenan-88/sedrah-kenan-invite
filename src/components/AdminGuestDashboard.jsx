@@ -1,4 +1,3 @@
-import React, { useState, useEffect } from 'react';
 import {
   Users,
   Search,
@@ -17,59 +16,12 @@ import {
   Calendar,
   MessageSquare,
   ShieldCheck,
-  UserCheck
+  UserCheck,
+  RefreshCw,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 import { getRSVPs, saveRSVP, toggleCheckInStatus, deleteRSVPEntry, isSupabaseConfigured } from '../utils/supabase';
-
-// Default initial demo guests if empty
-const INITIAL_GUESTS = [
-  {
-    id: '1',
-    fullName: 'أحمد المنصور وعائلته',
-    attending: 'yes',
-    guestCount: 3,
-    dietary: 'حلال',
-    message: 'ألف ألف مبارك لكنان وسدرة، بارك الله لكما وجمع بينكما في خير وسعادة دامت دياركم عامرة بالأفراح.',
-    ticketCode: 'KS-782910',
-    submittedAt: '2026-08-16T14:30:00.000Z',
-    checkedIn: false,
-  },
-  {
-    id: '2',
-    fullName: 'الدكتور طارق العلي',
-    attending: 'yes',
-    guestCount: 2,
-    dietary: 'None',
-    message: 'مبارك للعروسين الغاليين وبالرفاه والبنين يا رب.',
-    ticketCode: 'KS-451298',
-    submittedAt: '2026-08-16T18:15:00.000Z',
-    checkedIn: true,
-  },
-  {
-    id: '3',
-    fullName: 'سامر الحلبي',
-    attending: 'yes',
-    guestCount: 1,
-    dietary: 'None',
-    message: 'فرحتنا فيكن ما بتنوصف، منورين يا عرسان!',
-    ticketCode: 'KS-918234',
-    submittedAt: '2026-08-17T09:40:00.000Z',
-    checkedIn: false,
-  },
-  {
-    id: '4',
-    fullName: 'المهندس رامي الشريف',
-    attending: 'no',
-    guestCount: 0,
-    dietary: 'None',
-    message: 'نعتذر عن عدم الحضور لتواجدنا خارج البلاد، قلوبنا معكم وألف مبروك.',
-    ticketCode: 'KS-334512',
-    submittedAt: '2026-08-17T11:20:00.000Z',
-    checkedIn: false,
-  }
-];
 
 export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -80,6 +32,7 @@ export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'yes' | 'no' | 'checkedIn'
   const [selectedPass, setSelectedPass] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [newGuest, setNewGuest] = useState({
     fullName: '',
     attending: 'yes',
@@ -88,28 +41,30 @@ export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
   });
 
   // Load guests from Supabase / localStorage
-  const loadGuestData = async () => {
+  const loadGuestData = async (showLoading = false) => {
+    if (showLoading) setIsRefreshing(true);
     try {
       const data = await getRSVPs();
-      if (data && data.length > 0) {
+      if (data) {
         setGuests(data);
-      } else {
-        const stored = localStorage.getItem('kenan_sidra_all_guests');
-        if (stored) {
-          setGuests(JSON.parse(stored));
-        } else {
-          localStorage.setItem('kenan_sidra_all_guests', JSON.stringify(INITIAL_GUESTS));
-          setGuests(INITIAL_GUESTS);
-        }
       }
     } catch (e) {
-      setGuests(INITIAL_GUESTS);
+      console.warn('Error loading guest data:', e);
+    } finally {
+      if (showLoading) {
+        setTimeout(() => setIsRefreshing(false), 500);
+      }
     }
   };
 
   useEffect(() => {
     if (isOpen) {
       loadGuestData();
+      // Auto-refresh every 5 seconds while open
+      const interval = setInterval(() => {
+        loadGuestData(false);
+      }, 5000);
+      return () => clearInterval(interval);
     }
   }, [isOpen]);
 
@@ -303,11 +258,21 @@ export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
                 </p>
               </div>
 
-              {/* Action Buttons (Export, Add, Print) */}
+              {/* Action Buttons (Refresh, Export, Add, Print) */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
+                  onClick={() => loadGuestData(true)}
+                  disabled={isRefreshing}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-gold-500/50 hover:bg-gold-500/10 text-burgundy-900 text-xs font-marcellus font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
+                  title="تحديث قائمة المدعوين من السحابة"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-gold-700 ${isRefreshing ? 'animate-spin' : ''}`} />
+                  <span>{lang === 'ar' ? 'تحديث الكشف' : 'Refresh'}</span>
+                </button>
+
+                <button
                   onClick={() => setShowAddModal(true)}
-                  className="btn-gold px-3.5 py-2 rounded-xl text-xs font-marcellus font-bold flex items-center gap-1.5 shadow-sm"
+                  className="btn-gold px-3.5 py-2 rounded-xl text-xs font-marcellus font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{lang === 'ar' ? 'إضافة ضيف يدوياً' : 'Add Guest'}</span>
@@ -315,7 +280,7 @@ export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
 
                 <button
                   onClick={handleExportCSV}
-                  className="px-3.5 py-2 rounded-xl bg-white border border-gold-500/50 hover:bg-gold-500/10 text-burgundy-900 text-xs font-marcellus font-semibold flex items-center gap-1.5 transition shadow-sm"
+                  className="px-3.5 py-2 rounded-xl bg-white border border-gold-500/50 hover:bg-gold-500/10 text-burgundy-900 text-xs font-marcellus font-semibold flex items-center gap-1.5 transition shadow-sm cursor-pointer"
                   title="تحميل كشف كامل بصيغة Excel / CSV"
                 >
                   <Download className="w-4 h-4 text-gold-700" />
@@ -324,7 +289,7 @@ export default function AdminGuestDashboard({ isOpen, onClose, lang = 'ar' }) {
 
                 <button
                   onClick={() => window.print()}
-                  className="p-2 rounded-xl bg-white border border-gold-500/40 hover:bg-gold-500/10 text-burgundy-900 transition shadow-sm"
+                  className="p-2 rounded-xl bg-white border border-gold-500/40 hover:bg-gold-500/10 text-burgundy-900 transition shadow-sm cursor-pointer"
                   title="طباعة"
                 >
                   <Printer className="w-4 h-4" />
